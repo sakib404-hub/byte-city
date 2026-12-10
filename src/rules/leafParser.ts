@@ -269,11 +269,13 @@ function extractOperatorAndValue(leaf: string): ExtractedOpAndValue | null {
     };
   }
 
-  const eqIsWas = masked.match(/^([\s\S]+?)\s+(?:is|was)\s+([\s\S]+)$/i);
+  const eqIsWas = masked.match(/^([\s\S]+)\s+(?:is|was)\s+([\s\S]+)$/i);
   if (eqIsWas) {
     const rhs = restore(eqIsWas[2]);
     if (
-      !/^(?:a\s+transfer\s+to\s+a\s+payee|confirmed\s+as\s+a\s+fraudster)/i.test(rhs)
+      !/^(?:a\s+transfer\s+to\s+a\s+payee|confirmed\s+(?:as\s+a\s+)?fraudster|exactly\s+customer)/i.test(
+        rhs
+      )
     ) {
       return {
         subject: restore(eqIsWas[1]),
@@ -413,13 +415,16 @@ export function resolveFactName(rawSubject: string): string {
   const s = rawSubject.trim().toLowerCase();
 
   const windowMatch =
-    s.match(/\bin\s+the\s+(?:last\s+)?(\d+)\s+minutes?\b/) ??
-    s.match(/\blast\s+(\d+)\s+minutes?\b/);
+    s.match(/\b(?:in|over|during|within)\s+the\s+(?:last\s+|past\s+|previous\s+|preceding\s+)?(\d+)\s+minutes?\b/) ??
+    s.match(/\b(?:last|past|previous|preceding)\s+(\d+)\s+minutes?\b/);
   const win = windowMatch ? Number(windowMatch[1]) : null;
   const inclusiveMentioned =
-    /\b(?:current\s+event\s+(?:also\s+)?counts|including\s+(?:this|the\s+current)\s+(?:event|one|transfer|payment|cash-?out)|this\s+(?:event|one)\s+also\s+counts)\b/.test(
+    /\b(?:current\s+event\s+(?:also\s+)?counts|including\s+(?:this|the\s+current)\s+(?:event|one|transfer|payment|cash-?out)|this\s+(?:event|one|transfer|payment|cash-?out)\s+also\s+counts)\b/.test(
       s
     );
+  const isAllFourOutgoing =
+    /\boutgoing\s+payments?\b/.test(s) ||
+    (/\btransfers?\b/.test(s) && /\bcash-?outs?\b/.test(s) && /\bcard\b/.test(s) && /\bbill\b/.test(s));
 
   if (win !== null) {
     if (
@@ -466,7 +471,7 @@ export function resolveFactName(rawSubject: string): string {
       if (/\blogins?\b/.test(s) && /\bcustomer\b/.test(s)) {
         return win === 60 ? 'f.cust_amt_60m' : `unknown.cust_amt_${win}m`;
       }
-      if (/\boutgoing\s+payments?\b|\bcard\s+payments?\b/.test(s)) {
+      if (isAllFourOutgoing || /\bcard\s+payments?\b/.test(s)) {
         if (win === 15) return 'f.out_sum_15m';
         if (win === 30) return inclusiveMentioned ? 'f.out_sum_30m_inc' : 'f.out_sum_30m';
         if (win === 60) return 'f.out_sum_60m';
@@ -475,7 +480,7 @@ export function resolveFactName(rawSubject: string): string {
       }
     }
 
-    if (/\boutgoing\s+payments?\b/.test(s)) {
+    if (isAllFourOutgoing) {
       if (win === 10) return 'f.out_count_10m';
       if (win === 15) return 'f.out_count_15m';
       if (win === 20) return 'f.out_count_20m';
@@ -556,11 +561,13 @@ export function resolveFactName(rawSubject: string): string {
   if (/\b(?:latest|last|most\s+recent)\b/.test(s) && /\bmemo\b/.test(s)) {
     return /\bmfs\s+cash-?out\b|\boutgoing\b/.test(s) ? 'f.last_out_memo' : 'f.last_memo';
   }
-  if (/\b(?:minutes?|ago)\b|\bsince\b/.test(s)) {
+  if (/\b(?:minutes?|ago)\b|\bsince\b|\b(?:latest|last|most\s+recent)\b/.test(s)) {
     if (/\bfailed\s+log\s*in|failed\s+login\b/.test(s)) return 'f.mins_since_fail';
     if (/\bsuccessful\s+log\s*in|logged\s+in\b/.test(s)) return 'f.mins_since_login';
-    if (/\boutgoing\s+payment\b/.test(s)) return 'f.mins_since_out';
-    if (/\bbeneficiary\b/.test(s)) return 'counterparty.mins_since_beneficiary_add';
+    if (isAllFourOutgoing) return 'f.mins_since_out';
+  }
+  if (/\badded\b.*\bbeneficiary\b|\bbeneficiary\b.*\b(?:since|ago|minutes?)\b/.test(s)) {
+    return 'counterparty.mins_since_beneficiary_add';
   }
 
   if (/\bcould\s+still\s+spend\b|\bavailable\s+balance\b|\baccount\s+balance\b/.test(s)) {
@@ -570,9 +577,9 @@ export function resolveFactName(rawSubject: string): string {
     return 'txn.hour';
   }
   if (
-    /\bgeo\b.*\bhome\s+geo\b|\bfrom\s+(?:the\s+)?customer['’]?s\s+home\b|\bhome\s+city\s+or\s+district\b/.test(
+    (/\bgeo\b.*\bhome\s+geo\b|\bfrom\s+(?:the\s+)?customer['’]?s\s+home\b|\bhome\s+city\s+or\s+district\b|\bgeo\s+(?:matches|equals)\s+(?:the\s+)?customer['’]?s\s+(?:home|usual)\b/.test(
       s
-    ) &&
+    )) &&
     !/\busual\s+city\b/.test(s)
   ) {
     return 'txn.geo_is_home';
@@ -583,11 +590,11 @@ export function resolveFactName(rawSubject: string): string {
   if (/\bconfirmed\b.*\bfraudster\b|\bconfirmed\s+fraud\b/.test(s)) {
     return 'counterparty.confirmed_fraud';
   }
-  if (/\bcalendar\s+in\s+dhaka\b|\bdays?\s+ago\b.*\bfirst\s+paid\b/.test(s)) {
-    return 'counterparty.first_seen_days';
+  if (/\bdate\s+this\s+customer\s+first\s+paid\b|\bfirst\s+seen\s+date\b/.test(s)) {
+    return 'event.counterparty.first_seen';
   }
-  if (/\bbeneficiary\b/.test(s) && /\bminutes?\b/.test(s)) {
-    return 'counterparty.mins_since_beneficiary_add';
+  if (/\bcalendar\s+in\s+dhaka\b|\bfirst\s+paid\s+this\s+payee\b/.test(s)) {
+    return 'counterparty.first_seen_days';
   }
   if (/\bwhether\s+(?:the\s+)?payee\s+is\s+new\b|\bpayee\s+is\s+new\b|\bnever\s+paid\s+before\b/.test(s)) {
     return 'counterparty.is_new';
