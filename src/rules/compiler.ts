@@ -5,7 +5,10 @@ import {
   RawRule,
   RawRuleset,
 } from '../types/rules.js';
+import { parseConditionText } from './conditionParser.js';
 import { isProjectableFact } from './keywords.js';
+import { parseLeafClause } from './leafParser.js';
+import { parseRuleOutcomeAndSplit } from './outcomeParser.js';
 
 /**
  * Deterministic English-to-AST compiler (Rule Language §1.7 & §2).
@@ -44,8 +47,21 @@ export function compileRuleset(raw: RawRuleset): CompiledRuleset {
 }
 
 export function compileSingleRule(rule: RawRule): CompiledRule {
-  // TODO: Implement full §1.7 & §2 English-to-AST parser.
-  throw new Error(`Rule parser not yet implemented for rule ${rule.id}`);
+  const parsed = parseRuleOutcomeAndSplit(rule.text);
+  const when = parseConditionText(parsed.conditionText, parseLeafClause);
+
+  return {
+    id: rule.id,
+    priority: rule.priority,
+    enabled: rule.enabled,
+    when,
+    then: {
+      decision: parsed.decision,
+      reason: parsed.reason,
+      freeze: parsed.freeze,
+    },
+    stop: parsed.stop,
+  };
 }
 
 function collectReferencedFacts(node: ConditionNode, out: Set<string>): void {
