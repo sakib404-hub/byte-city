@@ -15,18 +15,32 @@ const COLON_GROUP_HEADER_RE =
 function protectText(input: string): ProtectedText {
   const { masked: qMasked, literals: quotes } = maskQuotedStrings(input);
   const parens: string[] = [];
-  const masked = qMasked.replace(/\(([^()]*)\)/g, (_m, inner: string) => {
+  let masked = qMasked.replace(/\(([^()]*)\)/g, (_m, inner: string) => {
     const idx = parens.length;
-    parens.push(inner);
+    parens.push(`(${inner})`);
     return `__P${idx}__`;
   });
+
+  // Protect internal comma/or phrases from Keyword Table §2 so group-list splitting never breaks them
+  const internalPhrases = [
+    /\b(?:a\s+)?transfers?,\s*MFS\s+cash-?outs?,\s*card\s+payments?\s+(?:or|and)\s+bill\s+payments?\b/gi,
+    /,\s*counted\s+on\s+a\s+calendar\s+in\s+Dhaka\s*,/gi,
+    /,\s*ignoring\s+case\b/gi,
+  ];
+  for (const re of internalPhrases) {
+    masked = masked.replace(re, (match) => {
+      const idx = parens.length;
+      parens.push(match);
+      return `__P${idx}__`;
+    });
+  }
+
   return { masked, quotes, parens };
 }
 
 function restoreText(text: string, ctx: ProtectedText): string {
   const withParens = text.replace(/__P(\d+)__/g, (_m, idxStr: string) => {
-    const inner = ctx.parens[Number(idxStr)] ?? '';
-    return `(${inner})`;
+    return ctx.parens[Number(idxStr)] ?? '';
   });
   return unmaskText(withParens, ctx.quotes);
 }

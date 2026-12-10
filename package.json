@@ -9,7 +9,8 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/**/*.test.ts",
-    "verify:remote": "tsx scripts/verifyRemote.ts"
+    "verify:remote": "tsx scripts/verifyRemote.ts",
+    "verify:facts": "tsx scripts/verifyFactsAndFeatures.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",

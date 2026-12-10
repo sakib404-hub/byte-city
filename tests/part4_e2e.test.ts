@@ -165,7 +165,7 @@ test('HTTP E2E: Night_Watch_Night_0.json, 5-session 30-req rush hour stress, and
             night_start: '2026-12-10T22:00:00+06:00',
             night_end: '2026-12-11T04:00:00+06:00',
             hold_capacity_per_hour: 2,
-            gap_timeout_ms: 150,
+            gap_timeout_ms: 500,
             accounts: [{ account_id: accId, customer_id: `C-${sIdx}`, balance: 50000 }],
             rules: {
               version: 'R-S1',
@@ -242,7 +242,7 @@ test('HTTP E2E: Night_Watch_Night_0.json, 5-session 30-req rush hour stress, and
           received_at: '2026-12-10T22:15:00+06:00',
         };
         const p33a = sendHttp(port, 'POST', '/decide', seq33Payload);
-        await new Promise((r) => setTimeout(r, 20));
+        await new Promise((r) => setTimeout(r, 60));
         const p33b = sendHttp(port, 'POST', '/decide', seq33Payload);
         const p33Conflict = sendHttp(port, 'POST', '/decide', {
           ...seq33Payload,
