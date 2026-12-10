@@ -1,25 +1,36 @@
-import { FactValue } from '../types/events.js';
-import { CompiledRule, CompiledRuleset, ConditionNode } from '../types/rules.js';
+import { FactValue, ReasonCode } from '../types/events.js';
+import { CompiledRule, CompiledRuleset, ConditionNode, RuleDecision } from '../types/rules.js';
 
 export interface RuleEvaluationResult {
   matchedRules: CompiledRule[];
-  decision: 'APPROVE' | 'HOLD' | 'DECLINE';
-  reasonCodes: string[];
+  decision: RuleDecision;
+  reasonCodes: ReasonCode[];
   shouldFreeze: boolean;
 }
 
+const DECISION_SEVERITY: Record<RuleDecision, number> = {
+  APPROVE: 0,
+  HOLD: 1,
+  DECLINE: 2,
+};
+
 /**
- * Evaluates a CompiledRuleset against precomputed fact values using strict JSON
+ * Evaluates a CompiledRuleset against fact values using strict JSON
  * type semantics (Rule Language §1.3 & §1.4).
  */
 export function evaluateRuleset(
   ruleset: CompiledRuleset,
-  facts: Record<string, FactValue>
+  factsOrResolver: Record<string, FactValue> | ((factName: string) => FactValue)
 ): RuleEvaluationResult {
+  const resolveFact =
+    typeof factsOrResolver === 'function'
+      ? factsOrResolver
+      : (name: string) => (name in factsOrResolver ? factsOrResolver[name] : null);
+
   const matchedRules: CompiledRule[] = [];
 
   for (const rule of ruleset.sortedEnabledRules) {
-    if (evaluateCondition(rule.when, facts)) {
+    if (evaluateCondition(rule.when, resolveFact)) {
       matchedRules.push(rule);
       if (rule.stop) {
         break;
@@ -36,16 +47,31 @@ export function evaluateRuleset(
     };
   }
 
-  // TODO: Confirm multi-rule decision precedence if multiple stop:false rules match.
-  const lastMatched = matchedRules[matchedRules.length - 1];
-  const reasonCodes = matchedRules.map((r) => r.then.reason);
+  let decision: RuleDecision = matchedRules[0].then.decision;
+  for (let i = 1; i < matchedRules.length; i += 1) {
+    const candidate = matchedRules[i].then.decision;
+    if (DECISION_SEVERITY[candidate] > DECISION_SEVERITY[decision]) {
+      decision = candidate;
+    }
+  }
+
+  const seenReasons = new Set<ReasonCode>();
+  const nonNoneReasons: ReasonCode[] = [];
+  for (const rule of matchedRules) {
+    if (rule.then.reason !== 'NONE' && !seenReasons.has(rule.then.reason)) {
+      seenReasons.add(rule.then.reason);
+      nonNoneReasons.push(rule.then.reason);
+    }
+  }
+  const reasonCodes: ReasonCode[] = nonNoneReasons.length > 0 ? nonNoneReasons : ['NONE'];
+
   const shouldFreeze =
-    lastMatched.then.decision === 'DECLINE' &&
+    decision === 'DECLINE' &&
     matchedRules.some((r) => r.then.decision === 'DECLINE' && r.then.freeze);
 
   return {
     matchedRules,
-    decision: lastMatched.then.decision,
+    decision,
     reasonCodes,
     shouldFreeze,
   };
@@ -53,19 +79,24 @@ export function evaluateRuleset(
 
 export function evaluateCondition(
   node: ConditionNode,
-  facts: Record<string, FactValue>
+  factsOrResolver: Record<string, FactValue> | ((factName: string) => FactValue)
 ): boolean {
+  const resolveFact =
+    typeof factsOrResolver === 'function'
+      ? factsOrResolver
+      : (name: string) => (name in factsOrResolver ? factsOrResolver[name] : null);
+
   if ('all' in node) {
-    return node.all.every((child) => evaluateCondition(child, facts));
+    return node.all.every((child) => evaluateCondition(child, resolveFact));
   }
   if ('any' in node) {
-    return node.any.some((child) => evaluateCondition(child, facts));
+    return node.any.some((child) => evaluateCondition(child, resolveFact));
   }
   if ('not' in node) {
-    return !evaluateCondition(node.not, facts);
+    return !evaluateCondition(node.not, resolveFact);
   }
 
-  const factVal = node.fact in facts ? facts[node.fact] : null;
+  const factVal = resolveFact(node.fact);
   if (node.op === 'is_missing') {
     return factVal === null || factVal === undefined;
   }

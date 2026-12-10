@@ -54,7 +54,7 @@ export interface SessionState {
   accounts: Map<string, AccountState>;
   holds: Map<number, HoldRecord>;
   confirmedFraudPayees: Set<string>;
-  hourlyHoldCounts: Map<number, number>;
+  hourlyHoldCounts: Map<string, number>;
   eventHistory: StoredEvent[];
   mutex: AsyncMutex;
 }

@@ -1,9 +1,12 @@
+import { parseISO } from 'date-fns';
+import { compileRuleset } from '../rules/compiler.js';
 import { EventEnvelope, HttpApiError, SessionConfig } from '../types/events.js';
+import { CompiledRuleset } from '../types/rules.js';
 import { AccountState, SessionState } from '../types/session.js';
 import { canonicalizeJson } from '../validation/canonical.js';
 import { isMoneyEvent, validateEventRequest } from '../validation/validator.js';
-import { AsyncMutex } from './mutex.js';
 import { processOrderedEvent } from './ledger.js';
+import { AsyncMutex } from './mutex.js';
 import { SeqOutcome, SequenceReorderBuffer } from './reorderBuffer.js';
 
 /**
@@ -13,6 +16,10 @@ import { SeqOutcome, SequenceReorderBuffer } from './reorderBuffer.js';
 export class NightWatchEngine {
   private readonly sessions = new Map<string, SessionState>();
   private readonly reorderBuffer = new SequenceReorderBuffer();
+
+  public getSession(sessionId: string): SessionState | undefined {
+    return this.sessions.get(sessionId);
+  }
 
   public async handleDecide(rawBody: unknown): Promise<SeqOutcome> {
     const event = validateEventRequest(rawBody);
@@ -45,8 +52,7 @@ export class NightWatchEngine {
     }
 
     return this.reorderBuffer.enqueueAndWait(session, event, canonicalPayload, async (ev, canon) => {
-      const body = processOrderedEvent(session, ev);
-      const outcome: SeqOutcome = { status: 200, body };
+      const outcome = processOrderedEvent(session, ev);
       session.processedCache.set(ev.seq, {
         canonicalPayload: canon,
         status: outcome.status,
@@ -69,11 +75,7 @@ export class NightWatchEngine {
       throw new HttpApiError(409, 'STALE_SEQ');
     }
 
-    const config = event.config as SessionConfig | undefined;
-    if (!config) {
-      throw new HttpApiError(400, 'MISSING_FIELD', 'Missing config on SESSION_START');
-    }
-
+    const config = event.config as SessionConfig;
     const accounts = new Map<string, AccountState>();
     for (const acc of config.accounts) {
       accounts.set(acc.account_id, {
@@ -84,19 +86,27 @@ export class NightWatchEngine {
       });
     }
 
-    // TODO: Compile config.rules via compileRuleset() and handle 422 fallback semantics.
-    const session: SessionState = {
-      sessionId: event.session_id,
-      nightStartMs: Date.parse(config.night_start),
-      nightEndMs: Date.parse(config.night_end),
-      holdCapacityPerHour: config.hold_capacity_per_hour,
-      gapTimeoutMs: config.gap_timeout_ms,
-      activeRuleset: {
+    let compiledRuleset: CompiledRuleset;
+    let compilationFailed = false;
+    try {
+      compiledRuleset = compileRuleset(config.rules);
+    } catch {
+      compilationFailed = true;
+      compiledRuleset = {
         version: config.rules.version,
         default: { ...config.rules.default },
         sortedEnabledRules: [],
         referencedFacts: [],
-      },
+      };
+    }
+
+    const session: SessionState = {
+      sessionId: event.session_id,
+      nightStartMs: parseISO(config.night_start).getTime(),
+      nightEndMs: parseISO(config.night_end).getTime(),
+      holdCapacityPerHour: config.hold_capacity_per_hour,
+      gapTimeoutMs: config.gap_timeout_ms,
+      activeRuleset: compiledRuleset,
       nextExpectedSeq: 2,
       pendingBuffer: new Map(),
       gapTimer: null,
@@ -115,19 +125,24 @@ export class NightWatchEngine {
       matched_rules: [],
       actions: [],
     };
-    const outcome: SeqOutcome = { status: 200, body: ackBody };
+
+    const outcome: SeqOutcome = compilationFailed
+      ? { status: 422, body: { error: 'COMPILATION_FAILED' } }
+      : { status: 200, body: ackBody };
 
     session.processedCache.set(event.seq, {
       canonicalPayload,
       status: outcome.status,
       body: outcome.body,
     });
-    session.eventHistory.push({
-      seq: event.seq,
-      tsMs: Date.parse(event.ts),
-      event,
-      response: ackBody,
-    });
+    if (!compilationFailed) {
+      session.eventHistory.push({
+        seq: event.seq,
+        tsMs: parseISO(event.ts).getTime(),
+        event,
+        response: ackBody,
+      });
+    }
 
     this.sessions.set(event.session_id, session);
     return outcome;
