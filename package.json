@@ -8,7 +8,8 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/**/*.test.ts"
+    "test": "tsx --test tests/**/*.test.ts",
+    "verify:remote": "tsx scripts/verifyRemote.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.pdf
+*.json
+!package.json
+!package-lock.json
+!tsconfig.json
+tests/
+.git/

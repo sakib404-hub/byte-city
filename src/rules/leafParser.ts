@@ -528,7 +528,10 @@ export function resolveFactName(rawSubject: string): string {
   if (/\bsim\s+(?:was\s+swapped|card\s+was\s+replaced|swap)\b/.test(s)) {
     return 'f.mins_since_sim_swap';
   }
-  if (/\b(?:latest|last)\s+earlier\b/.test(s) && /\bnew\s+device\b|\bdevice\s+after\b/.test(s)) {
+  if (
+    /\b(?:latest|last|most\s+recent)\b/.test(s) &&
+    /\bnew\s+device\b|\bdevice\s+after\b/.test(s)
+  ) {
     return 'f.new_device';
   }
   if (
@@ -537,14 +540,21 @@ export function resolveFactName(rawSubject: string): string {
   ) {
     return 'f.mins_since_device_change';
   }
-  if (/\b(?:latest|last)\s+earlier\b/.test(s) && /\bpassword\s+reset\b/.test(s) && /\bmethod\b|\bhow\b/.test(s)) {
+  if (
+    /\b(?:latest|last|most\s+recent)\b/.test(s) &&
+    /\bpassword\s+reset\b/.test(s) &&
+    /\bmethod\b|\bhow\b/.test(s)
+  ) {
     return 'f.last_reset_method';
   }
-  if (/\bpassword\s+(?:was\s+reset|reset)\b/.test(s) && !/\bhow\s+the\s+password\s+was\s+reset\b|\bmethod\b/.test(s)) {
+  if (
+    /\bpassword\s+(?:was\s+reset|reset)\b/.test(s) &&
+    !/\bhow\s+the\s+password\s+was\s+reset\b|\bmethod\b/.test(s)
+  ) {
     return 'f.mins_since_reset';
   }
-  if (/\b(?:latest|last)\s+earlier\b/.test(s) && /\bmemo\b/.test(s)) {
-    return /\bmfs\s+cash-?out\b/.test(s) ? 'f.last_out_memo' : 'f.last_memo';
+  if (/\b(?:latest|last|most\s+recent)\b/.test(s) && /\bmemo\b/.test(s)) {
+    return /\bmfs\s+cash-?out\b|\boutgoing\b/.test(s) ? 'f.last_out_memo' : 'f.last_memo';
   }
   if (/\b(?:minutes?|ago)\b|\bsince\b/.test(s)) {
     if (/\bfailed\s+log\s*in|failed\s+login\b/.test(s)) return 'f.mins_since_fail';

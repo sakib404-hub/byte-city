@@ -16,7 +16,15 @@ app.use(
     credentials: true,
   })
 );
-app.use(express.json({ limit: config.jsonBodyLimit, strict: false }));
+app.use(
+  express.json({
+    limit: config.jsonBodyLimit,
+    strict: false,
+    verify: (req, _res, buf) => {
+      (req as Request & { hasRawJsonBody?: boolean }).hasRawJsonBody = buf.length > 0;
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true }));
 
 // Root route
